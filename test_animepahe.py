@@ -171,6 +171,16 @@ def test_request_pacing():
     assert time.monotonic() - t1 < 0.05                       # 0 disables pacing
 
 
+def test_original_audio():
+    from animepahe import original_audio
+    links = lambda *a: [{'audio': x} for x in a]
+    assert original_audio(links('eng', 'jpn')) == 'jpn'
+    assert original_audio(links('chi', 'chi', 'eng')) == 'chi'      # Chinese show: no jpn
+    assert original_audio(links('eng', 'kor')) == 'kor'
+    assert original_audio(links('eng')) is None                      # dub only: skip unless -a eng
+    assert original_audio([]) is None
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

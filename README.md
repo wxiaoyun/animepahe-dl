@@ -59,7 +59,7 @@ animepahe [query] [--id ID] [-e EPISODES] [-a {jpn,eng}] [-r RES] [-j JOBS] [-o 
 | `query` | anime title to search for |
 | `--id ID` | Anime ID from the animepahe URL (`/anime/<ID>`), skips the search |
 | `-e EPISODES` | `1`, `1,3-5`, or `*` for all. Asks if omitted |
-| `-a {jpn,eng}` | audio, default `jpn`. Episodes without it are skipped, never swapped for the other audio |
+| `-a AUDIO` | audio code as animepahe lists it, such as `jpn`, `eng` or `chi`. Default is the original language: `jpn` if offered, else the first non-English audio (for example `chi` for Chinese shows). English dubs are only used when asked for. Episodes without the chosen audio are skipped, never swapped for another |
 | `-r RES` | maximum resolution such as `720`. Default is the highest. If that resolution is missing, the next lower one is used |
 | `-j JOBS` | episodes downloaded at once, overrides `jobs` in `config.json`. Default is 4 |
 | `-o DIR` | output directory, overrides `out_dir` in `config.json`. Default is the current directory |

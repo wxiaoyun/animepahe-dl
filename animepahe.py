@@ -89,6 +89,15 @@ def unpack_packer(html):
     return re.sub(r'\b\w+\b', lambda w: table.get(w[0], w[0]), payload)
 
 
+def original_audio(links):
+    """Audio to use when none was asked for: jpn if offered, else the first non-English audio (e.g. chi
+    for Chinese shows), else None. English is a dub, so it is only used when asked for."""
+    audios = [l['audio'] for l in links]
+    if 'jpn' in audios:
+        return 'jpn'
+    return next((a for a in audios if a != 'eng'), None)
+
+
 def pick_link(links, audio, max_resolution=None):
     """Highest resolution not above max_resolution in the wanted audio. Ties keep page order (first fansub)."""
     ok = [l for l in links if l['audio'] == audio and (max_resolution is None or l['resolution'] <= max_resolution)]
@@ -466,7 +475,8 @@ def run_episode(client, ep, anime_id, out_dir, width, args, progress):
         play = client.request('GET', f'{HOST}/play/{anime_id}/{ep["session"]}', stage).text
         stage = 'select'
         links, streams = parse_links(play), parse_streams(play)
-        link = pick_link(links, args.audio, args.resolution)
+        audio = args.audio or original_audio(links + streams)
+        link = pick_link(links, audio, args.resolution)
         if link:
             try:
                 stage = 'resolve'
@@ -483,11 +493,11 @@ def run_episode(client, ep, anime_id, out_dir, width, args, progress):
                 log.warning('episode=%s stage=%s status=direct_failed error=%s fallback=stream', label, stage, e)
 
         stage = 'select'
-        stream = pick_link(streams, args.audio, args.resolution)
+        stream = pick_link(streams, audio, args.resolution)
         if not stream:
             have = sorted({f'{l["audio"]}/{l["resolution"]}p' for l in links + streams})
             log.warning('episode=%s stage=select status=no_match audio=%s resolution=%s available=%s',
-                        label, args.audio, args.resolution or 'highest', ','.join(have) or 'none')
+                        label, audio or 'original', args.resolution or 'highest', ','.join(have) or 'none')
             return False
         if not link:
             log.warning('episode=%s stage=select status=no_direct_link fallback=stream', label)
@@ -518,7 +528,8 @@ def main(argv=None):
     p.add_argument('query', nargs='?', help='anime title to search for')
     p.add_argument('--id', help='Anime ID (skips search)')
     p.add_argument('-e', '--episodes', help='episodes, e.g. "1,3-5" or "*" (asks if omitted)')
-    p.add_argument('-a', '--audio', default='jpn', choices=['jpn', 'eng'], help='audio (default: jpn)')
+    p.add_argument('-a', '--audio', type=str.lower,
+                   help='audio code such as jpn, eng or chi (default: original language, jpn if offered)')
     p.add_argument('-r', '--resolution', type=int, help='max resolution, e.g. 720 (default: highest)')
     p.add_argument('-j', '--jobs', type=int, help='episodes downloaded at once (default: "jobs" in config.json, else 4)')
     p.add_argument('-o', '--out', help='output directory (default: "out_dir" in config.json, else .)')
