@@ -196,6 +196,15 @@ def test_choose_without_fzf():
         animepahe.shutil.which, builtins.input = which, inp
 
 
+def test_color_formatter():
+    import logging
+    from animepahe import ColorFormatter
+    rec = logging.LogRecord('animepahe', logging.WARNING, __file__, 1, 'stage=x status=%s', ('y',), None)
+    out = ColorFormatter(datefmt='%H:%M:%S').format(rec)
+    assert '\033[33mWARNING\033[0m stage=x status=y' in out, out
+    assert out.startswith('\033[2m') and out.endswith('status=y')   # dim time, plain message
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

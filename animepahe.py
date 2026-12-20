@@ -257,11 +257,11 @@ class Client:
             if not sys.stdin.isatty():
                 self.dead = True
                 raise Fatal(f'stage=cloudflare target={url} status=blocked, open it in your browser and re-run')
-            print(f'\nCloudflare blocked: {url}\n'
-                  f'Open that link in your browser ({self.browser}) until the page loads, then press Enter.\n'
-                  f'(The browser can take about 30 s to save the new cookie, the script waits for it.)\n'
-                  f'If this keeps happening, set "ua" in {CONFIG} to that browser\'s user agent.',
-                  file=sys.stderr)
+            msg = (f'\nCloudflare blocked: {url}\n'
+                   f'Open that link in your browser ({self.browser}) until the page loads, then press Enter.\n'
+                   f'(The browser can take about 30 s to save the new cookie, the script waits for it.)\n'
+                   f'If this keeps happening, set "ua" in {CONFIG} to that browser\'s user agent.')
+            print(f'\033[1;33m{msg}\033[0m' if use_color(sys.stderr) else msg, file=sys.stderr)
             try:
                 input()
             except EOFError:
@@ -412,6 +412,20 @@ class Progress:
 
 # ---------- CLI ----------
 
+def use_color(stream):
+    """ANSI colors only on a terminal, and never when NO_COLOR is set (https://no-color.org)."""
+    return stream.isatty() and not os.environ.get('NO_COLOR')
+
+
+class ColorFormatter(logging.Formatter):
+    """Dim timestamp and a colored level name. The message stays plain."""
+    LEVELS = {'DEBUG': '2', 'INFO': '32', 'WARNING': '33', 'ERROR': '1;31', 'CRITICAL': '1;31'}
+
+    def formatMessage(self, record):
+        code = self.LEVELS.get(record.levelname, '0')
+        return f'\033[2m{self.formatTime(record, self.datefmt)}\033[0m \033[{code}m{record.levelname}\033[0m {record.message}'
+
+
 def choose(titles):
     """Indices of the user's picks among titles: fzf --multi (Tab marks) if installed, else a "1,3-5" prompt."""
     if len(titles) == 1:
@@ -543,8 +557,10 @@ def main(argv=None):
     if not (args.query or args.id):
         p.error('give a search query or --id')
 
-    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, stream=sys.stderr,
-                        format='%(asctime)s %(levelname)s %(message)s', datefmt='%H:%M:%S')
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(ColorFormatter(datefmt='%H:%M:%S') if use_color(sys.stderr) else
+                         logging.Formatter('%(asctime)s %(levelname)s %(message)s', datefmt='%H:%M:%S'))
+    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, handlers=[handler])
     try:
         cfg = load_config()
         interval = cfg.get('request_interval', 1.0)

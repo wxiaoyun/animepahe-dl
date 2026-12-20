@@ -66,6 +66,8 @@ animepahe [query] [--id ID ...] [-e EPISODES] [-a {jpn,eng}] [-r RES] [-j JOBS] 
 | `--links` | print the direct MP4 links (or stream playlist links for fallbacks) instead of downloading, each anime under a `# <Title>` line |
 | `-d` | debug logging |
 
+Log lines are colored when stderr is a terminal. Set `NO_COLOR=1` to turn that off. Piped or redirected output is always plain.
+
 Files are saved as `<DIR>/<Title>/<episode>.mp4`, with whitespace and `\ / : * ? " < > |` in the title replaced by `_` (so it also works on NTFS and exFAT drives) and the episode number zero-padded (`01.mp4`, `12.5.mp4`). Finished episodes are skipped on the next run, and interrupted ones resume from their `.part` file.
 
 ### Examples
