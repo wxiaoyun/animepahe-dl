@@ -51,19 +51,19 @@ ln -s "$PWD/animepahe" ~/.local/bin/animepahe
 Downloads go to `-o`, else `out_dir` from `config.json`, else the directory you run it from.
 
 ```
-animepahe [query] [--id ID] [-e EPISODES] [-a {jpn,eng}] [-r RES] [-j JOBS] [-o DIR] [--links] [-d]
+animepahe [query] [--id ID ...] [-e EPISODES] [-a {jpn,eng}] [-r RES] [-j JOBS] [-o DIR] [--links] [-d]
 ```
 
 | Option | Meaning |
 |---|---|
-| `query` | anime title to search for |
-| `--id ID` | Anime ID from the animepahe URL (`/anime/<ID>`), skips the search |
-| `-e EPISODES` | `1`, `1,3-5`, or `*` for all. Asks if omitted |
+| `query` | anime title to search for. Pick one or more results (Tab marks several in fzf, or `1,3-5` without fzf) |
+| `--id ID` | Anime ID from the animepahe URL (`/anime/<ID>`), skips the search. Repeat it for several anime, and it can be combined with a query |
+| `-e EPISODES` | `1`, `1,3-5`, or `*` for all, applied to every picked anime. Asks once per anime if omitted, before any download starts |
 | `-a AUDIO` | audio code as animepahe lists it, such as `jpn`, `eng` or `chi`. Default is the original language: `jpn` if offered, else the first non-English audio (for example `chi` for Chinese shows). English dubs are only used when asked for. Episodes without the chosen audio are skipped, never swapped for another |
 | `-r RES` | maximum resolution such as `720`. Default is the highest. If that resolution is missing, the next lower one is used |
-| `-j JOBS` | episodes downloaded at once, overrides `jobs` in `config.json`. Default is 4 |
+| `-j JOBS` | episodes downloaded at once in total across all picked anime, overrides `jobs` in `config.json`. Default is 4 |
 | `-o DIR` | output directory, overrides `out_dir` in `config.json`. Default is the current directory |
-| `--links` | print the direct MP4 links (or stream playlist links for fallbacks) instead of downloading |
+| `--links` | print the direct MP4 links (or stream playlist links for fallbacks) instead of downloading, each anime under a `# <Title>` line |
 | `-d` | debug logging |
 
 Files are saved as `<DIR>/<Title>/<episode>.mp4`, with whitespace and `\ / : * ? " < > |` in the title replaced by `_` (so it also works on NTFS and exFAT drives) and the episode number zero-padded (`01.mp4`, `12.5.mp4`). Finished episodes are skipped on the next run, and interrupted ones resume from their `.part` file.

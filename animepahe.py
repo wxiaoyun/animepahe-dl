@@ -413,21 +413,25 @@ class Progress:
 # ---------- CLI ----------
 
 def choose(titles):
-    """Index of the user's pick among titles: fzf if installed, else a numbered prompt."""
+    """Indices of the user's picks among titles: fzf --multi (Tab marks) if installed, else a "1,3-5" prompt."""
     if len(titles) == 1:
-        return 0
+        return [0]
     if shutil.which('fzf'):
         lines = '\n'.join(f'{i}\t{t}' for i, t in enumerate(titles))
-        r = subprocess.run(['fzf', '--delimiter=\t', '--with-nth=2..'], input=lines, capture_output=True, text=True)
+        r = subprocess.run(['fzf', '--multi', '--delimiter=\t', '--with-nth=2..'],
+                           input=lines, capture_output=True, text=True)
         if r.returncode != 0:
             raise Fatal('no anime selected')
-        return int(r.stdout.split('\t', 1)[0])
+        return [int(line.split('\t', 1)[0]) for line in r.stdout.splitlines()]
     for i, t in enumerate(titles, 1):
         print(f'{i:3}) {t}', file=sys.stderr)
     while True:
-        s = input('Pick a number: ').strip()
-        if s.isdigit() and 1 <= int(s) <= len(titles):
-            return int(s) - 1
+        try:
+            picked, unknown = parse_episodes(input('Pick numbers (e.g. 1,3-5 or *): '), range(1, len(titles) + 1))
+        except ValueError:
+            continue
+        if picked and not unknown:
+            return [int(n) - 1 for n in picked]
 
 
 def load_config():
@@ -526,7 +530,7 @@ def run_episode(client, ep, anime_id, out_dir, width, args, progress):
 def main(argv=None):
     p = argparse.ArgumentParser(description='Download anime from animepahe.')
     p.add_argument('query', nargs='?', help='anime title to search for')
-    p.add_argument('--id', help='Anime ID (skips search)')
+    p.add_argument('--id', action='append', default=[], help='Anime ID (skips search), repeatable')
     p.add_argument('-e', '--episodes', help='episodes, e.g. "1,3-5" or "*" (asks if omitted)')
     p.add_argument('-a', '--audio', type=str.lower,
                    help='audio code such as jpn, eng or chi (default: original language, jpn if offered)')
@@ -547,43 +551,59 @@ def main(argv=None):
         if not isinstance(interval, (int, float)) or isinstance(interval, bool) or interval < 0:
             raise Fatal(f'stage=config target={CONFIG} error="request_interval" must be a number >= 0, got {interval!r}')
         client = Client(cfg['ua'], cfg.get('browser', 'chrome'), float(interval))
-        if args.id:
-            anime_id, title = args.id, client.title(args.id)
-        else:
+        anime = {i: client.title(i) for i in dict.fromkeys(args.id)}  # Anime ID -> title, in order, no repeats
+        if args.query:
             results = client.search(args.query)
             if not results:
                 raise Fatal(f'stage=search query={args.query!r} status=no_results')
-            hit = results[choose([r['title'] for r in results])]
-            anime_id, title = hit['session'], hit['title']
-        log.info('stage=anime id=%s title=%s', anime_id, title)
+            for i in choose([r['title'] for r in results]):
+                anime.setdefault(results[i]['session'], results[i]['title'])
 
-        eps = client.episodes(anime_id)
-        if not eps:
-            raise Fatal(f'stage=release id={anime_id} status=no_episodes')
-        by_num = {float(e['episode']): e for e in eps}
-        spec = args.episodes
-        if not spec:
-            for e in eps:
-                print(f'E{e["episode"]:<5} {e.get("created_at", "")}', file=sys.stderr)
-            spec = input('Episodes to download (e.g. 1,3-5 or *): ')
-        picked, unknown = parse_episodes(spec, by_num)
-        for u in unknown:
-            log.warning('stage=episodes episode=%s status=not_found', u)
-        if not picked:
+        # Every prompt happens here, before any download starts.
+        root = Path(args.out or cfg.get('out_dir') or '.').expanduser()
+        plan = []  # (title, [(episode, anime_id, out_dir, width)])
+        for anime_id, title in anime.items():
+            log.info('stage=anime id=%s title=%s', anime_id, title)
+            eps = client.episodes(anime_id)
+            if not eps:
+                log.warning('stage=release id=%s title=%s status=no_episodes', anime_id, title)
+                continue
+            by_num = {float(e['episode']): e for e in eps}
+            spec = args.episodes
+            if not spec:
+                print(f'\n{title}', file=sys.stderr)
+                for e in eps:
+                    print(f'E{e["episode"]:<5} {e.get("created_at", "")}', file=sys.stderr)
+                spec = input('Episodes to download (e.g. 1,3-5 or *): ')
+            picked, unknown = parse_episodes(spec, by_num)
+            for u in unknown:
+                log.warning('stage=episodes title=%s episode=%s status=not_found', title, u)
+            if not picked:
+                log.warning('stage=episodes title=%s status=nothing_selected', title)
+                continue
+            width = max(2, len(str(int(max(by_num)))))
+            plan.append((title, [(by_num[n], anime_id, root / folder_name(title), width) for n in picked]))
+        if not plan:
             raise Fatal('stage=episodes status=nothing_selected')
 
-        width = max(2, len(str(int(max(by_num)))))
-        out_dir = Path(args.out or cfg.get('out_dir') or '.').expanduser() / folder_name(title)
         progress = Progress()
         jobs = args.jobs if args.jobs is not None else cfg.get('jobs', 4)
         if not isinstance(jobs, int) or isinstance(jobs, bool) or jobs < 1:
             raise Fatal(f'stage=config target={CONFIG} error="jobs" must be a positive integer, got {jobs!r}')
-        log.info('stage=config jobs=%d request_interval=%gs out_dir=%s', jobs, client.request_interval, out_dir.parent)
+        log.info('stage=config jobs=%d request_interval=%gs out_dir=%s', jobs, client.request_interval, root)
         with ThreadPoolExecutor(jobs) as pool:
-            futures = [pool.submit(run_episode, client, by_num[n], anime_id, out_dir, width, args, progress)
-                       for n in picked]
             try:
-                ok = [f.result() for f in futures]
+                # One pool for all anime, so jobs caps the total. --links waits per anime to keep output grouped.
+                futures = []
+                for title, eps in plan:
+                    if args.links:
+                        print(f'# {title}', flush=True)
+                    fs = [pool.submit(run_episode, client, *ep, args, progress) for ep in eps]
+                    if args.links:
+                        for f in fs:
+                            f.result()
+                    futures.append((title, fs))
+                results = [(title, [f.result() for f in fs]) for title, fs in futures]
             except Fatal:
                 client.dead = True
                 pool.shutdown(cancel_futures=True)
@@ -593,8 +613,12 @@ def main(argv=None):
                 log.warning('stage=summary status=interrupted')
                 os._exit(130)
         progress.stop.set()
+        ok = []
+        for title, r in results:
+            log.info('stage=summary title=%s episodes=%d ok=%d failed=%d', title, len(r), r.count(True), r.count(False))
+            ok += r
         failed = ok.count(False)
-        log.info('stage=summary episodes=%d ok=%d failed=%d', len(ok), len(ok) - failed, failed)
+        log.info('stage=summary total episodes=%d ok=%d failed=%d', len(ok), len(ok) - failed, failed)
         return 1 if failed else 0
     except Fatal as e:
         log.error('%s', e)

@@ -181,6 +181,21 @@ def test_original_audio():
     assert original_audio([]) is None
 
 
+def test_choose_without_fzf():
+    import builtins
+    import animepahe
+    which, inp = animepahe.shutil.which, builtins.input
+    answers = iter(['x', '9', '', '1,3-4'])                   # junk, out of range, empty, then valid
+    animepahe.shutil.which, builtins.input = lambda _: None, lambda _: next(answers)
+    try:
+        assert animepahe.choose(['a', 'b', 'c', 'd']) == [0, 2, 3]
+        builtins.input = lambda _: '*'
+        assert animepahe.choose(['a', 'b']) == [0, 1]
+        assert animepahe.choose(['only']) == [0]               # single result: no prompt
+    finally:
+        animepahe.shutil.which, builtins.input = which, inp
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):
